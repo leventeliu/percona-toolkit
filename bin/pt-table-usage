@@ -6943,6 +6943,35 @@ sub parse {
    my ($keys, $clustered_key) = $self->get_keys($ddl, $opts, \%is_nullable);
 
    my ($charset) = $ddl =~ m/DEFAULT CHARSET=(\w+)/;
+   my ($tbl_collation);
+   if ( my ($tbl_opts) = $ddl =~ m/^\)(.*)$/ms ) {
+      ($tbl_collation) = remove_quoted_text($tbl_opts) =~ m/\bCOLLATE\s*=?\s*(\w+)/i;
+   }
+   else {
+      ($tbl_collation) = remove_quoted_text($ddl) =~ m/\bCOLLATE\s*=\s*(\w+)/i;
+   }
+   $tbl_collation = lc($tbl_collation) if defined $tbl_collation;
+
+   my %collation_for;
+   foreach my $col ( @cols ) {
+      my $type      = $type_for{$col} || '';
+      my $clean_def = remove_quoted_text($def_for{$col});
+      if ( my ($col_coll) = $clean_def =~ m/\bCOLLATE\s+(\w+)/i ) {
+         $collation_for{$col} = lc($col_coll);
+      }
+      elsif ( $type =~ m/\A(?:(?:var)?char|(?:tiny|medium|long)?text|enum|set)\z/i ) {
+         my ($col_charset) = $clean_def =~ m/\b(?:CHARACTER\s+SET|CHARSET)\s+(\w+)/i;
+         if ( $clean_def =~ m/\bBINARY\b/i ) {
+            my $eff_cs = lc($col_charset || $charset || '');
+            $collation_for{$col} = "${eff_cs}_bin" if $eff_cs;
+         }
+         elsif ( $tbl_collation
+                 && (!$col_charset || ($charset && lc($col_charset) eq lc($charset))) )
+         {
+            $collation_for{$col} = $tbl_collation;
+         }
+      }
+   }
 
    return {
       name               => $name,
@@ -6962,6 +6991,7 @@ sub parse {
       engine             => $engine,
       type_for           => \%type_for,
       charset            => $charset,
+      collation_for      => \%collation_for,
    };
 }
 

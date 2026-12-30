@@ -104,6 +104,7 @@ is_deeply(
       type_for           => { a => 'int' },
       name               => 't1',
       charset            => 'latin1',
+      collation_for      => {},
    },
    'Basic table is OK',
 );
@@ -161,6 +162,7 @@ is_deeply(
       engine         => 'MyISAM',
       type_for       => { a => 'varchar', b => 'varchar' },
       charset        => 'latin1',
+      collation_for  => {},
    },
    'Indexes with prefixes parse OK (fixes issue 1)'
 );
@@ -348,6 +350,7 @@ is_deeply(
       },
       name => 'film',
       charset => 'utf8',
+      collation_for => {},
    },
    'sakila.film',
 );
@@ -386,6 +389,7 @@ is_deeply(
       type_for           => { a => 'int' },
       name               => 't',
       charset            => 'latin1',
+      collation_for      => {},
    },
    'Temporary table',
 );
@@ -555,6 +559,7 @@ is_deeply(
       'is_nullable' => {},
       name => 'instrument_relation',
       charset => 'latin1',
+      collation_for => {},
    },
    'Hyphens in indexed columns',
 );
@@ -591,6 +596,7 @@ is_deeply(
       name         => 'pipo',
       charset      => 'latin1',
       is_generated => {},
+      collation_for => {},
    },
    'NDB table',
 );
@@ -631,6 +637,7 @@ is_deeply(
       type_for     => { a => 'int', b => 'int', mixedcol => 'int' },
       name         => 't',
       charset      => undef,
+      collation_for => {},
    },
    'Mixed-case identifiers',
 );
@@ -670,6 +677,7 @@ is_deeply(
       type_for           => { a => 'int', b => 'char' },
       name               => 't2',
       charset            => 'latin1',
+      collation_for      => {},
    },
    'No clustered key on MyISAM table'
 );
@@ -890,6 +898,7 @@ is_deeply(
       type_for           => { country => 'enum' },
       name               => 'issue_132',
       charset            => 'latin1',
+      collation_for      => {},
    },
    'ENUM col with backtick in value (issue 132)'
 );
@@ -928,6 +937,7 @@ is_deeply(
       type_for           => { a => 'int' },
       name               => 'issue_330',
       charset            => 'latin1',
+      collation_for      => {},
    },
    'issue with pairing backticks in column comments (issue 330)'
 );
@@ -956,6 +966,7 @@ is_deeply(
       type_for           => { id => 'int', f22abcde => 'int', f23abc => 'int' },
       name               => 't3',
       charset            => 'latin1',
+      collation_for      => {},
    },
    'issue with pairing backticks in column comments (issue 330)'
 );
@@ -1045,6 +1056,7 @@ is_deeply(
          },
       },
       charset => undef,
+      collation_for => {},
    },
    'Index with comma in its name (issue 388)'
 );
@@ -1154,6 +1166,7 @@ is_deeply(
       },
       keys    => {},
       charset => undef,
+      collation_for => {},
    },
    'Literal backticks (bug 1462904)'
 );
@@ -1166,6 +1179,7 @@ SKIP: {
       $tbl,
       {
         charset => 'utf8mb4',
+        collation_for => {},
         clustered_key => 'PRIMARY',
         col_posn => { column2 => 1, column3 => 2, id => 0 },
         cols => [ 'id', 'column2', 'column3' ],
@@ -1210,6 +1224,7 @@ is_deeply(
    $tbl,
    {
      charset => 'latin1',
+     collation_for => {},
      clustered_key => 'PRIMARY',
      col_posn => {
        id => 0,
@@ -1287,6 +1302,7 @@ is_deeply(
     $tbl,
     {
         charset => 'latin1',
+        collation_for => {},
         clustered_key => undef,
         col_posn => {
             c => 1,
@@ -1344,6 +1360,28 @@ is_deeply(
     },
     'Column having the word "generated" as part of the comment is OK',
 ) or diag Data::Dumper::Dumper($tbl);
+
+# #############################################################################
+# Test table-level and column-level collation parsing into collation_for.
+# #############################################################################
+$tbl = $tp->parse(q{CREATE TABLE `act_re_procdef` (
+  `ID_` varchar(64) NOT NULL COMMENT 'COLLATE utf8mb4_unicode_ci',
+  `VERSION_` int(11) NOT NULL,
+  `KEY_` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `RAW_LATIN1_` varchar(32) CHARACTER SET latin1 DEFAULT NULL,
+  `BIN_SHORT_` varchar(16) BINARY DEFAULT NULL,
+  PRIMARY KEY (`ID_`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_bin});
+is_deeply(
+   $tbl->{collation_for},
+   {
+      id_        => 'utf8mb3_bin',
+      key_       => 'utf8mb4_bin',
+      bin_short_ => 'utf8mb3_bin',
+   },
+   'Table and column collations populate collation_for accurately',
+);
+
 # #############################################################################
 # Done.
 # #############################################################################

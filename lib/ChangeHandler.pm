@@ -316,6 +316,9 @@ sub make_UPDATE {
       my $sql = $self->make_fetch_back_query($where);
       PTDEBUG && _d('Fetching data on dbh', $dbh, 'for UPDATE:', $sql);
       my $res = $dbh->selectrow_hashref($sql);
+      if ( !$res || !keys %$res ) {
+         die "Failed to fetch back row for UPDATE from $self->{src_db_tbl} WHERE $where";
+      }
       @{$row}{keys %$res} = values %$res;
       @cols = $self->sort_cols($res);
    }
@@ -403,6 +406,9 @@ sub make_row {
       my $sql   = $self->make_fetch_back_query($where);
       PTDEBUG && _d('Fetching data on dbh', $dbh, 'for', $verb, ':', $sql);
       my $res = $dbh->selectrow_hashref($sql);
+      if ( !$res || !keys %$res ) {
+         die "Failed to fetch back row for $verb from $self->{src_db_tbl} WHERE $where";
+      }
       @{$row}{keys %$res} = values %$res;
       @cols = $self->sort_cols($res);
    }

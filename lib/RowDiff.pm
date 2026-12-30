@@ -196,8 +196,19 @@ sub key_cmp {
          elsif ( $l ne $r ) {
             my $cmp;
             my $coll = $tbl_struct->{collation_for}->{$col};
-            if ( $coll && ( $coll ne 'latin1_swedish_ci'
-                           || $l =~ m/[^\040-\177]/ || $r =~ m/[^\040-\177]/) )
+            if ( $coll
+                 && $l !~ m/[\x00-\x20]/
+                 && $r !~ m/[\x00-\x20]/
+                 && ( $coll =~ m/\A(?:utf8(?:mb[34])?(?:_0900)?|ascii)_bin\z/i
+                      || ( $coll =~ m/_bin\z/i
+                           && $l !~ m/[^\x00-\x7f]/
+                           && $r !~ m/[^\x00-\x7f]/ ) ) )
+            {
+               PTDEBUG && _d('Comparing', $col, 'as binary codepoints');
+               $cmp = $l cmp $r;
+            }
+            elsif ( $coll && ( $coll ne 'latin1_swedish_ci'
+                               || $l =~ m/[^\040-\177]/ || $r =~ m/[^\040-\177]/) )
             {
                PTDEBUG && _d('Comparing', $col, 'via MySQL');
                $cmp = $self->db_cmp($coll, $l, $r);
@@ -219,22 +230,28 @@ sub key_cmp {
 
 sub db_cmp {
    my ( $self, $collation, $l, $r ) = @_;
-   if ( !$self->{sth}->{$collation} ) {
+   my $lc_coll = lc($collation);
+   if ( !$self->{sth}->{$lc_coll} ) {
       if ( !$self->{charset_for} ) {
          PTDEBUG && _d('Fetching collations from MySQL');
          my @collations = @{$self->{dbh}->selectall_arrayref(
-            'SHOW COLLATION', {Slice => { collation => 1, charset => 1 }})};
-         foreach my $collation ( @collations ) {
-            $self->{charset_for}->{$collation->{collation}}
-               = $collation->{charset};
+            'SHOW COLLATION', { Slice => {} })};
+         foreach my $row ( @collations ) {
+            my %lc_row = map { lc($_) => $row->{$_} } keys %$row;
+            if ( defined $lc_row{collation} && defined $lc_row{charset} ) {
+               $self->{charset_for}->{lc($lc_row{collation})}
+                  = $lc_row{charset};
+            }
          }
       }
-      my $sql = "SELECT STRCMP(_$self->{charset_for}->{$collation}? COLLATE $collation, "
-         . "_$self->{charset_for}->{$collation}? COLLATE $collation) AS res";
+      my $charset = $self->{charset_for}->{$lc_coll}
+         or die "Unknown collation '$collation' in SHOW COLLATION";
+      my $sql = "SELECT STRCMP(_${charset}? COLLATE $collation, "
+         . "_${charset}? COLLATE $collation) AS res";
       PTDEBUG && _d($sql);
-      $self->{sth}->{$collation} = $self->{dbh}->prepare($sql);
+      $self->{sth}->{$lc_coll} = $self->{dbh}->prepare($sql);
    }
-   my $sth = $self->{sth}->{$collation};
+   my $sth = $self->{sth}->{$lc_coll};
    $sth->execute($l, $r);
    return $sth->fetchall_arrayref()->[0]->[0];
 }

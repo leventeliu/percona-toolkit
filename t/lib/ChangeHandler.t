@@ -200,6 +200,41 @@ is_deeply(\@rows,
 
 
 # #############################################################################
+# Test fetch_back() failure when source row vanished (e.g. deleted earlier).
+# #############################################################################
+{
+   package MockEmptyFetchDbh;
+   sub new { bless {}, $_[0] }
+   sub selectrow_hashref { return undef; }
+}
+{
+   my @missing_out;
+   my $ch_missing = new ChangeHandler(
+      Quoter    => $q,
+      left_db   => 'test',
+      left_tbl  => 'src_tbl',
+      right_db  => 'test',
+      right_tbl => 'dst_tbl',
+      actions   => [ sub { push @missing_out, $_[0]; } ],
+      replace   => 1,
+      queue     => 0,
+   );
+   $ch_missing->fetch_back(MockEmptyFetchDbh->new());
+   throws_ok(
+      sub { $ch_missing->change('REPLACE', { id => 'pkchange' }, [qw(id)]); },
+      qr/Failed to fetch back row for REPLACE/,
+      'make_row dies instead of emitting empty VALUES () when fetch_back returns undef',
+   );
+   $ch_missing->{replace} = 0;
+   throws_ok(
+      sub { $ch_missing->change('UPDATE', { id => 'pkchange' }, [qw(id)]); },
+      qr/Failed to fetch back row for UPDATE/,
+      'make_UPDATE dies when fetch_back returns undef',
+   );
+   is_deeply(\@missing_out, [], 'No corrupt SQL emitted on missing fetch_back row');
+}
+
+# #############################################################################
 # Test fetch_back().
 # #############################################################################
 SKIP: {

@@ -602,9 +602,19 @@ sub _chunk_char {
          $need_autocommit = !$EVAL_ERROR && defined $gtid_mode && uc($gtid_mode) ne 'OFF';
       }
       $dbh->{AutoCommit} = 1 if $need_autocommit;
-      my $col_def = $args{tbl_struct}->{defs}->{$chunk_col};
-      $sql        = "CREATE TEMPORARY TABLE $tmp_db_tbl ($col_def) "
-                  . "ENGINE=MEMORY DEFAULT CHARSET = utf8";
+      my $col_def     = $args{tbl_struct}->{defs}->{$chunk_col};
+      my $tbl_charset = $args{tbl_struct}->{charset} || 'utf8';
+      my $col_coll    = $args{tbl_struct}->{collation_for}->{$chunk_col};
+      my $clean_col   = $col_def || '';
+      $clean_col =~ s/\\['"]//g;
+      $clean_col =~ s/`[^`]*?`//g;
+      $clean_col =~ s/"[^"]*?"//g;
+      $clean_col =~ s/'[^']*?'//g;
+      my $tbl_opts    = "ENGINE=MEMORY DEFAULT CHARSET = $tbl_charset";
+      if ( $col_coll && $clean_col !~ m/\b(?:CHARACTER\s+SET|CHARSET|COLLATE|BINARY)\b/i ) {
+         $tbl_opts .= " COLLATE = $col_coll";
+      }
+      $sql = "CREATE TEMPORARY TABLE $tmp_db_tbl ($col_def) $tbl_opts";
       PTDEBUG && _d($dbh, $sql);
       $dbh->do($sql);
       $dbh->{AutoCommit} = $old_autocommit if $need_autocommit;

@@ -283,6 +283,84 @@ is_deeply(
    'Identical with numeric columns',
 );
 
+# Test binary collation cursor ordering (e.g. utf8mb3_bin / utf8mb4_bin where
+# uppercase ASCII 'Z' < lowercase 'c', opposite to case-insensitive lc cmp lc).
+$s = new MockSync();
+$d->compare_sets(
+   left_sth => new MockSth(
+      { a => 'pkRYJCJL' },
+      { a => 'pkZHGLa' },
+      { a => 'pkZSGL' },
+      { a => 'pkchange' },
+      { a => 'pkincident' },
+   ),
+   right_sth => new MockSth(
+      { a => 'pkchange' },
+      { a => 'pkincident' },
+   ),
+   syncer     => $s,
+   tbl_struct => { collation_for => { a => 'utf8mb3_bin' } },
+);
+is_deeply(
+   $s,
+   [
+      [ 'not in right', { a => 'pkRYJCJL' } ],
+      [ 'not in right', { a => 'pkZHGLa' } ],
+      [ 'not in right', { a => 'pkZSGL' } ],
+      'same',
+      'same',
+      'done',
+   ],
+   'utf8mb3_bin mixed-case string keys sort by codepoint without cursor inversion',
+);
+
+# Test db_cmp() handling capitalized Collation/Charset column names from SHOW COLLATION.
+{
+   package MockCollationSth;
+   sub new { my ($cls, $fn) = @_; bless { fn => $fn, res => [] }, $cls }
+   sub execute { my ($self, @args) = @_; $self->{res} = [ [ $self->{fn}->(@args) ] ]; 1 }
+   sub fetchall_arrayref { $_[0]->{res} }
+
+   package MockCollationDbh;
+   sub new { bless { sqls => [] }, $_[0] }
+   sub selectall_arrayref {
+      return [
+         { Collation => 'utf8mb3_unicode_ci', Charset => 'utf8mb3' },
+      ];
+   }
+   sub prepare {
+      my ($self, $sql) = @_;
+      push @{$self->{sqls}}, $sql;
+      return MockCollationSth->new(sub { lc($_[0]) cmp lc($_[1]) });
+   }
+}
+{
+   my $mock_dbh = MockCollationDbh->new();
+   my $rd_coll  = new RowDiff(dbh => $mock_dbh);
+   is(
+      $rd_coll->key_cmp(
+         lr         => { a => 'Alpha' },
+         rr         => { a => 'alpha' },
+         key_cols   => [qw(a)],
+         tbl_struct => { collation_for => { a => 'utf8mb3_unicode_ci' } },
+      ),
+      0,
+      'db_cmp handles capitalized SHOW COLLATION columns',
+   );
+   like(
+      $mock_dbh->{sqls}->[0],
+      qr/SELECT STRCMP\(_utf8mb3\? COLLATE utf8mb3_unicode_ci/,
+      'db_cmp prepares STRCMP with resolved charset',
+   );
+   throws_ok(
+      sub {
+         $rd_coll->db_cmp('nonexistent_collation_ci', 'a', 'b');
+      },
+      qr/Unknown collation/,
+      'db_cmp dies on unknown collation instead of interpolating empty charset',
+   );
+}
+
 SKIP: {
    skip 'Cannot connect to sandbox master', 1 unless $master_dbh;
 
